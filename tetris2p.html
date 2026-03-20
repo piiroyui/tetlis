@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>2人対戦テトリス</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #111; color: #fff;
+    font-family: 'Courier New', monospace;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 10px;
+  }
+  h1 { font-size: 24px; margin-bottom: 4px; color: #ff0; text-shadow: 0 0 10px #ff0; }
+  #controls-hint { font-size: 12px; color: #aaa; margin-bottom: 8px; text-align: center; line-height: 1.6; }
+  #audio-bar {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+    background: #1a1a1a; border: 1px solid #333; border-radius: 6px;
+    padding: 5px 12px; font-size: 12px; color: #aaa;
+  }
+  #audio-bar label { display: flex; align-items: center; gap: 5px; }
+  #audio-bar input[type=range] { width: 70px; accent-color: #ff0; cursor: pointer; }
+  #mute-btn { background: #333; color: #fff; border: 1px solid #555; padding: 2px 8px; font-size: 11px; font-family: inherit; cursor: pointer; border-radius: 3px; }
+  #mute-btn:hover { background: #555; }
+  #game-area { display: flex; gap: 30px; align-items: flex-start; }
+  .player-section { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .player-label { font-size: 18px; font-weight: bold; }
+  #p1-label { color: #4af; } #p2-label { color: #f84; }
+  .game-wrapper { display: flex; gap: 10px; align-items: flex-start; }
+  canvas { border: 2px solid #555; display: block; }
+  .side-panel { display: flex; flex-direction: column; gap: 12px; width: 80px; }
+  .panel-box { background: #222; border: 1px solid #444; padding: 6px; border-radius: 4px; }
+  .panel-box h3 { font-size: 10px; color: #888; margin-bottom: 4px; text-transform: uppercase; }
+  .panel-box .value { font-size: 16px; font-weight: bold; }
+  .next-canvas { border: 1px solid #444; }
+  #center-panel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-width: 80px; }
+  #versus { font-size: 28px; color: #f00; text-shadow: 0 0 10px #f00; font-weight: bold; }
+  .win-count { text-align: center; font-size: 12px; color: #aaa; }
+  .win-count span { font-size: 24px; font-weight: bold; display: block; }
+  #p1-wins span { color: #4af; } #p2-wins span { color: #f84; }
+  #start-btn { background: #333; color: #ff0; border: 2px solid #ff0; padding: 8px 14px; font-family: inherit; font-size: 14px; cursor: pointer; border-radius: 4px; }
+  #start-btn:hover { background: #554400; }
+  #overlay { position: fixed; top:0;left:0;right:0;bottom:0; background: rgba(0,0,0,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+  #overlay h2 { font-size: 36px; margin-bottom: 16px; text-shadow: 0 0 20px currentColor; }
+  #overlay p { font-size: 18px; color: #ccc; margin-bottom: 24px; }
+  #overlay button { background: #222; color: #ff0; border: 2px solid #ff0; padding: 12px 24px; font-family: inherit; font-size: 18px; cursor: pointer; border-radius: 6px; }
+  #overlay button:hover { background: #443300; }
+  .garbage-indicator { width: 100%; height: 8px; background: #333; border-radius: 4px; overflow: hidden; }
+  .garbage-bar { height: 100%; background: #f44; border-radius: 4px; transition: width 0.2s; }
+  #item-legend { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; max-width: 700px; }
+  .item-badge { font-size: 10px; padding: 2px 6px; border-radius: 3px; color: #000; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>2人対戦テトリス</h1>
+<div id="controls-hint">
+  Player 1: <b>A/D</b>=移動 &nbsp;<b>W</b>=回転 &nbsp;<b>S</b>=落下 &nbsp;<b>Q</b>=即落下
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  Player 2: <b>←/→</b>=移動 &nbsp;<b>↑</b>=回転 &nbsp;<b>↓</b>=落下 &nbsp;<b>Shift</b>=即落下
+</div>
+<div id="audio-bar">
+  <label>🔊 音量 <input type="range" id="vol-master" min="0" max="1" step="0.05" value="0.6"></label>
+  <label>BGM <input type="range" id="vol-bgm" min="0" max="1" step="0.05" value="0.45"></label>
+  <label>SE <input type="range" id="vol-sfx" min="0" max="1" step="0.05" value="0.7"></label>
+  <button id="mute-btn" onclick="toggleMute()">MUTE</button>
+</div>
+
+<div id="game-area">
+  <div class="player-section">
+    <div class="player-label" id="p1-label">PLAYER 1</div>
+    <div class="game-wrapper">
+      <div class="side-panel">
+        <div class="panel-box"><h3>NEXT</h3><canvas class="next-canvas" id="next1" width="80" height="80"></canvas></div>
+        <div class="panel-box"><h3>SCORE</h3><div class="value" id="score1">0</div></div>
+        <div class="panel-box"><h3>LINES</h3><div class="value" id="lines1">0</div></div>
+        <div class="panel-box"><h3>LEVEL</h3><div class="value" id="level1">1</div></div>
+        <div class="panel-box"><h3>ATTACK</h3>
+          <div class="garbage-indicator"><div class="garbage-bar" id="gb1" style="width:0%"></div></div>
+          <div class="value" id="pending1" style="font-size:12px;color:#f44;">0</div>
+        </div>
+      </div>
+      <canvas id="canvas1" width="200" height="400"></canvas>
+    </div>
+  </div>
+
+  <div id="center-panel">
+    <div class="win-count" id="p1-wins">P1 WINS<span id="p1-win-count">0</span></div>
+    <div id="versus">VS</div>
+    <div class="win-count" id="p2-wins">P2 WINS<span id="p2-win-count">0</span></div>
+    <button id="start-btn" onclick="startGame()">START</button>
+  </div>
+
+  <div class="player-section">
+    <div class="player-label" id="p2-label">PLAYER 2</div>
+    <div class="game-wrapper">
+      <canvas id="canvas2" width="200" height="400"></canvas>
+      <div class="side-panel">
+        <div class="panel-box"><h3>NEXT</h3><canvas class="next-canvas" id="next2" width="80" height="80"></canvas></div>
+        <div class="panel-box"><h3>SCORE</h3><div class="value" id="score2">0</div></div>
+        <div class="panel-box"><h3>LINES</h3><div class="value" id="lines2">0</div></div>
+        <div class="panel-box"><h3>LEVEL</h3><div class="value" id="level2">1</div></div>
+        <div class="panel-box"><h3>ATTACK</h3>
+          <div class="garbage-indicator"><div class="garbage-bar" id="gb2" style="width:0%"></div></div>
+          <div class="value" id="pending2" style="font-size:12px;color:#f44;">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="item-legend"></div>
+
+<div id="overlay">
+  <h2 id="overlay-title" style="color:#ff0">2人対戦テトリス</h2>
+  <p id="overlay-msg">キーボード分割で2人対戦！ラインを消して相手を攻撃しよう</p>
+  <button onclick="startGame()">ゲームスタート</button>
+</div>
+
+<script>
+// =====================================================================
+// ITEM DEFINITIONS  — トンチキな8種
+// =====================================================================
+const ITEM_DEFS = {
+  9:  { name: '逆転',     label: 'R', color: '#f0a', text: '#fff',
+        desc: '相手の左右操作が逆に！', selfDesc: '相手の操作を逆転！',
+        apply(self, opp) { opp.eff.reversed = Math.min(9000, (opp.eff.reversed||0) + 7000); } },
+  10: { name: '暗黒',     label: 'D', color: '#50a', text: '#fff',
+        desc: '相手の画面が真っ暗に！', selfDesc: '相手を暗闇に落とした！',
+        apply(self, opp) { opp.eff.dark = Math.min(9000, (opp.eff.dark||0) + 6000); } },
+  11: { name: '爆速',     label: '!', color: '#f70', text: '#fff',
+        desc: '相手のブロックが爆速に！', selfDesc: '相手を爆速にした！',
+        apply(self, opp) { opp.eff.fast = Math.min(9000, (opp.eff.fast||0) + 6000); } },
+  12: { name: '爆弾',     label: 'B', color: '#f22', text: '#fff',
+        desc: '自分の底3行を消去！', selfDesc: '爆弾で底3行消去！',
+        apply(self, opp) {
+          for (let r = ROWS-3; r < ROWS; r++) self.board[r] = Array(COLS).fill(0);
+        }},
+  13: { name: 'のろのろ', label: 'Z', color: '#29f', text: '#fff',
+        desc: '自分がゆっくりになる…', selfDesc: 'のろのろになってしまった…',
+        apply(self, opp) { self.eff.slow = Math.min(9000, (self.eff.slow||0) + 7000); } },
+  14: { name: 'お邪魔',   label: 'G', color: '#c60', text: '#fff',
+        desc: '相手に4行ガベージ！', selfDesc: '相手に4行ガベージ送信！',
+        apply(self, opp) { addGarbage(opp, 4); } },
+  15: { name: '反転',     label: 'M', color: '#0b5', text: '#fff',
+        desc: '相手の画面が左右反転！', selfDesc: '相手の画面を反転！',
+        apply(self, opp) { opp.eff.mirrored = Math.min(9000, (opp.eff.mirrored||0) + 7000); } },
+  16: { name: '交換',     label: 'X', color: '#fc0', text: '#000',
+        desc: '両プレイヤーのボードを交換！', selfDesc: 'ボードを交換した！',
+        apply(self, opp) {
+          [self.board, opp.board] = [opp.board.map(r=>[...r]), self.board.map(r=>[...r])];
+        }},
+};
+
+// Build legend
+(function() {
+  const el = document.getElementById('item-legend');
+  for (const [t, d] of Object.entries(ITEM_DEFS)) {
+    const b = document.createElement('span');
+    b.className = 'item-badge';
+    b.style.background = d.color;
+    b.style.color = d.text;
+    b.textContent = `[${d.label}]${d.name}`;
+    b.title = d.desc;
+    el.appendChild(b);
+  }
+})();
+
+// =====================================================================
+// AUDIO ENGINE
+// =====================================================================
+const Audio = (() => {
+  let ctx = null, masterGain, bgmGain, sfxGain, muted = false;
+
+  function init() {
+    if (ctx) return;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = ctx.createGain(); bgmGain = ctx.createGain(); sfxGain = ctx.createGain();
+    masterGain.connect(ctx.destination); bgmGain.connect(masterGain); sfxGain.connect(masterGain);
+    masterGain.gain.value = +document.getElementById('vol-master').value;
+    bgmGain.gain.value    = +document.getElementById('vol-bgm').value;
+    sfxGain.gain.value    = +document.getElementById('vol-sfx').value;
+    document.getElementById('vol-master').oninput = e => masterGain.gain.value = +e.target.value;
+    document.getElementById('vol-bgm').oninput    = e => bgmGain.gain.value    = +e.target.value;
+    document.getElementById('vol-sfx').oninput    = e => sfxGain.gain.value    = +e.target.value;
+  }
+
+  function resume() { if (ctx && ctx.state === 'suspended') ctx.resume(); }
+
+  function tone(f, dur, type, vol, t, dest) {
+    if (!ctx) return;
+    t = t ?? ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(dest || sfxGain);
+    o.start(t); o.stop(t + dur + 0.01);
+  }
+
+  function noise(dur, vol, t) {
+    if (!ctx) return;
+    t = t ?? ctx.currentTime;
+    const buf = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random()*2-1;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 120; f.Q.value = 0.5;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.buffer = buf; src.connect(f); f.connect(g); g.connect(sfxGain);
+    src.start(t); src.stop(t + dur + 0.01);
+  }
+
+  const sfx = {
+    move()     { init(); resume(); tone(200,.04,'square',.12); },
+    rotate()   { init(); resume(); tone(380,.07,'triangle',.18); tone(480,.05,'triangle',.10,ctx.currentTime+.03); },
+    softDrop() { init(); resume(); tone(160,.03,'square',.08); },
+    hardDrop() { init(); resume(); const t=ctx.currentTime; tone(180,.06,'square',.35,t); tone(90,.12,'square',.28,t+.04); noise(.12,.25,t); },
+    lock()     { init(); resume(); const t=ctx.currentTime; tone(220,.06,'square',.20,t); tone(165,.08,'square',.12,t+.03); },
+    lineClear(n) {
+      init(); resume(); const t = ctx.currentTime;
+      if (n===4) { [523,659,784,1047,1319,1047,1319].forEach((f,i)=>tone(f,.18,'square',.28,t+i*.07)); tone(131,.4,'triangle',.3,t); }
+      else [[523],[523,659],[523,659,784]][n-1].forEach((f,i)=>tone(f,.15,'square',.25,t+i*.09));
+    },
+    levelUp()  { init(); resume(); const t=ctx.currentTime; [523,587,659,784,1047].forEach((f,i)=>tone(f,.12,'square',.28,t+i*.08)); tone(1047,.3,'triangle',.2,t+.4); },
+    garbage()  { init(); resume(); const t=ctx.currentTime; [220,165,110].forEach((f,i)=>tone(f,.1,'sawtooth',.28,t+i*.06)); },
+    gameOver() { init(); resume(); const t=ctx.currentTime; [392,370,349,330,311,294,261].forEach((f,i)=>tone(f,.25,'square',.28,t+i*.18)); tone(130,.6,'triangle',.2,t+1.2); },
+    start()    { init(); resume(); const t=ctx.currentTime; [261,330,392,523].forEach((f,i)=>tone(f,.1,'square',.25,t+i*.08)); },
+    itemSpawn(){ init(); resume(); const t=ctx.currentTime; [880,1047,1319,1568].forEach((f,i)=>tone(f,.1,'sine',.18,t+i*.06)); },
+    itemLand() { init(); resume(); tone(440,.08,'sine',.2); tone(660,.06,'sine',.15,ctx.currentTime+.05); },
+    itemEffect(type) {
+      init(); resume(); const t = ctx.currentTime;
+      if (type===12) { noise(.25,.5,t); tone(100,.3,'square',.35,t); tone(80,.4,'square',.25,t+.05); }
+      else if (type===16) {
+        const o=ctx.createOscillator(), g=ctx.createGain();
+        o.type='sine'; o.frequency.setValueAtTime(200,t); o.frequency.exponentialRampToValueAtTime(800,t+.3); o.frequency.exponentialRampToValueAtTime(200,t+.6);
+        g.gain.setValueAtTime(.3,t); g.gain.exponentialRampToValueAtTime(.0001,t+.7);
+        o.connect(g); g.connect(sfxGain); o.start(t); o.stop(t+.8);
+      }
+      else if ([9,10,11,14].includes(type)) { [200,150,100].forEach((f,i)=>tone(f,.12,'sawtooth',.28,t+i*.06)); }
+      else { [523,659,784].forEach((f,i)=>tone(f,.12,'square',.25,t+i*.09)); }
+    },
+  };
+
+  // BGM — Korobeiniki
+  const BPM = 158, BEAT = 60/BPM;
+  const SONG = [
+    [659,1],[494,.5],[523,.5],[587,1],[523,.5],[494,.5],
+    [440,1],[440,.5],[523,.5],[659,1],[587,.5],[523,.5],
+    [494,1.5],[523,.5],[587,1],[659,1],[523,1],[440,1],[440,2],
+    [0,.5],[587,.5],[698,1],[880,1],[784,.5],[698,.5],
+    [659,1.5],[523,.5],[659,1],[587,.5],[523,.5],
+    [494,1],[494,.5],[523,.5],[587,1],[659,1],[523,1],[440,1],[440,2],
+    [659,1],[494,.5],[523,.5],[587,1],[523,.5],[494,.5],
+    [440,1],[440,.5],[523,.5],[659,1],[587,.5],[523,.5],
+    [494,1.5],[523,.5],[587,1],[659,1],[523,1],[440,1],[440,1],[0,1],
+  ];
+  const BASS_ROOT = [164.8,164.8,174.6,174.6,146.8,146.8,174.6,174.6,164.8,164.8,196,196,130.8,130.8,130.8,130.8];
+  let bgmOn=false, bgmTimer=null, melIdx=0, melTime=0, bassIdx=0, bassTime=0;
+
+  function scheduleBGM() {
+    if (!bgmOn||!ctx) return;
+    const LA=.35;
+    while (melTime < ctx.currentTime+LA) {
+      const [f,b] = SONG[melIdx%SONG.length], dur=b*BEAT;
+      if (f>0) { tone(f,dur*.82,'square',.22,melTime,bgmGain); tone(f*1.5,dur*.5,'triangle',.06,melTime,bgmGain); }
+      melTime+=dur; melIdx++;
+    }
+    while (bassTime < ctx.currentTime+LA) {
+      tone(BASS_ROOT[bassIdx%BASS_ROOT.length],BEAT*.45,'triangle',.18,bassTime,bgmGain);
+      bassTime+=BEAT*.5; bassIdx++;
+    }
+    bgmTimer = setTimeout(scheduleBGM, 100);
+  }
+
+  function startBGM() {
+    init(); if (bgmOn) return;
+    if (ctx.state==='suspended') ctx.resume();
+    bgmOn=true; melIdx=0; bassIdx=0;
+    melTime=ctx.currentTime+.1; bassTime=ctx.currentTime+.1;
+    scheduleBGM();
+  }
+
+  function stopBGM() { bgmOn=false; if (bgmTimer){clearTimeout(bgmTimer);bgmTimer=null;} }
+
+  let _muteBack=null;
+  function toggleMute() {
+    init();
+    muted=!muted;
+    if (muted) { _muteBack=masterGain.gain.value; masterGain.gain.setTargetAtTime(0,ctx.currentTime,.05); }
+    else        { masterGain.gain.setTargetAtTime(_muteBack||.6,ctx.currentTime,.05); }
+    document.getElementById('mute-btn').textContent = muted?'UNMUTE':'MUTE';
+  }
+
+  return { ...sfx, startBGM, stopBGM, toggleMute };
+})();
+
+function toggleMute(){ Audio.toggleMute(); }
+
+// =====================================================================
+// GAME ENGINE
+// =====================================================================
+const COLS=10, ROWS=20, BLOCK=20;
+const COLORS=[null,'#0ff','#00f','#f80','#ff0','#0f0','#a0f','#f00'];
+const PIECES=[null,
+  [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+  [[1,0,0],[1,1,1],[0,0,0]],[[0,0,1],[1,1,1],[0,0,0]],
+  [[1,1],[1,1]],[[0,1,1],[1,1,0],[0,0,0]],
+  [[0,1,0],[1,1,1],[0,0,0]],[[1,1,0],[0,1,1],[0,0,0]],
+];
+const SCORE_TBL  = [0,100,300,500,800];
+const ATTACK_TBL = [0,0,1,2,4];
+
+let games=[null,null], wins=[0,0], gameRunning=false, animId=null;
+
+function createBoard() { return Array.from({length:ROWS},()=>Array(COLS).fill(0)); }
+function randomPiece() {
+  const t=Math.floor(Math.random()*7)+1;
+  return {type:t, matrix:PIECES[t].map(r=>[...r]), x:3, y:0};
+}
+
+function createGame(cid,nid,sid,lid,lvid,pid,gbid) {
+  return {
+    canvas: document.getElementById(cid), ctx: document.getElementById(cid).getContext('2d'),
+    nextCanvas: document.getElementById(nid), nextCtx: document.getElementById(nid).getContext('2d'),
+    scoreEl:document.getElementById(sid), linesEl:document.getElementById(lid),
+    levelEl:document.getElementById(lvid), pendingEl:document.getElementById(pid), gbEl:document.getElementById(gbid),
+    board:createBoard(), current:null, next:null,
+    score:0, lines:0, level:1, pending:0, dead:false,
+    dropTimer:0, dropInterval:800, lockTimer:0, lockDelay:500,
+    repeatTimers:{}, lastTime:0,
+    eff:{reversed:0, dark:0, fast:0, slow:0, mirrored:0},
+    fallingItems:[], itemTimer: 12000 + Math.random()*8000,
+    notification:null,
+  };
+}
+
+function initGame() {
+  games[0]=createGame('canvas1','next1','score1','lines1','level1','pending1','gb1');
+  games[1]=createGame('canvas2','next2','score2','lines2','level2','pending2','gb2');
+  for (const g of games) { g.current=randomPiece(); g.next=randomPiece(); }
+}
+
+function rotate(m) {
+  const N=m.length, r=Array.from({length:N},()=>Array(N).fill(0));
+  for (let i=0;i<N;i++) for (let j=0;j<N;j++) r[j][N-1-i]=m[i][j];
+  return r;
+}
+
+function isValid(game,piece,dx=0,dy=0,mat=null) {
+  const m=mat||piece.matrix;
+  for (let r=0;r<m.length;r++) for (let c=0;c<m[r].length;c++) {
+    if (!m[r][c]) continue;
+    const nx=piece.x+c+dx, ny=piece.y+r+dy;
+    if (nx<0||nx>=COLS||ny>=ROWS) return false;
+    if (ny>=0 && game.board[ny][nx]) return false;
+  }
+  return true;
+}
+
+function merge(game) {
+  const p=game.current;
+  for (let r=0;r<p.matrix.length;r++) for (let c=0;c<p.matrix[r].length;c++)
+    if (p.matrix[r][c] && p.y+r>=0) game.board[p.y+r][p.x+c]=p.type;
+}
+
+function clearLines(game) {
+  let n=0;
+  for (let r=ROWS-1;r>=0;r--) {
+    if (game.board[r].every(v=>v!==0)) {
+      game.board.splice(r,1); game.board.unshift(Array(COLS).fill(0));
+      n++; r++;
+    }
+  }
+  return n;
+}
+
+function scanItemsInFullLines(game) {
+  const found=[];
+  for (let r=0;r<ROWS;r++)
+    if (game.board[r].every(v=>v!==0))
+      for (let c=0;c<COLS;c++)
+        if (game.board[r][c]>=9) found.push({type:game.board[r][c],x:c,y:r});
+  return found;
+}
+
+function addGarbage(game,lines) {
+  if (lines<=0) return;
+  const hole=Math.floor(Math.random()*COLS);
+  for (let i=0;i<lines;i++) {
+    game.board.shift();
+    const row=Array(COLS).fill(8); row[hole]=0;
+    game.board.push(row);
+  }
+}
+
+function applyItemEffect(type, self, opp) {
+  const def = ITEM_DEFS[type];
+  def.apply(self, opp);
+  self.notification = {name: def.name+'!', desc: def.selfDesc, color: def.color, timer: 2400};
+  // Also show a warning on opponent for attack effects
+  if ([9,10,11,14,15].includes(type)) {
+    opp.notification = {name: '⚠ '+def.name, desc: def.desc, color: '#f44', timer: 2400};
+  }
+  Audio.itemEffect(type);
+}
+
+function lockPiece(game, opp) {
+  merge(game);
+  Audio.lock();
+
+  const foundItems = scanItemsInFullLines(game);
+  for (const item of foundItems) applyItemEffect(item.type, game, opp);
+
+  const cleared = clearLines(game);
+  const prevLv = game.level;
+
+  if (cleared>0) {
+    Audio.lineClear(cleared);
+    game.score += SCORE_TBL[cleared] * game.level;
+    game.lines += cleared;
+    game.level  = Math.floor(game.lines/10)+1;
+    game.dropInterval = Math.max(100, 800-(game.level-1)*70);
+    if (game.level>prevLv) setTimeout(()=>Audio.levelUp(), 300);
+    const atk=ATTACK_TBL[cleared];
+    if (atk>0) opp.pending+=atk;
+    if (cleared>=2 && game.pending>0) game.pending=Math.max(0,game.pending-(cleared-1));
+  } else {
+    if (game.pending>0) { addGarbage(game,game.pending); Audio.garbage(); game.pending=0; }
+  }
+
+  game.current=game.next; game.next=randomPiece(); game.lockTimer=0;
+  if (!isValid(game,game.current)) { game.dead=true; Audio.gameOver(); }
+  updateUI(game);
+}
+
+function updateUI(g) {
+  g.scoreEl.textContent=g.score; g.linesEl.textContent=g.lines;
+  g.levelEl.textContent=g.level; g.pendingEl.textContent=g.pending;
+  g.gbEl.style.width=Math.min(100,g.pending*20)+'%';
+}
+
+function getGhostY(g) {
+  let dy=0;
+  while(isValid(g,g.current,0,dy+1)) dy++;
+  return g.current.y+dy;
+}
+
+function effectiveDropInterval(g) {
+  let t=g.dropInterval;
+  if (g.eff.fast>0) t=Math.max(60, t/4);
+  if (g.eff.slow>0) t=Math.min(2800, t*4);
+  return t;
+}
+
+// ---- DRAWING ----
+function drawBlock(ctx, x, y, color, alpha=1) {
+  ctx.globalAlpha=alpha;
+  ctx.fillStyle=color;
+  ctx.fillRect(x*BLOCK+1,y*BLOCK+1,BLOCK-2,BLOCK-2);
+  ctx.fillStyle='rgba(255,255,255,0.2)';
+  ctx.fillRect(x*BLOCK+1,y*BLOCK+1,BLOCK-2,3);
+  ctx.fillRect(x*BLOCK+1,y*BLOCK+1,3,BLOCK-2);
+  ctx.globalAlpha=1;
+}
+
+function drawItemBlock(ctx, x, y, type, flying=false) {
+  const def=ITEM_DEFS[type];
+  const pulse = flying ? 0.65+0.35*Math.sin(Date.now()/180) : 1;
+  ctx.globalAlpha=pulse;
+  ctx.fillStyle=def.color;
+  ctx.fillRect(x*BLOCK+1,y*BLOCK+1,BLOCK-2,BLOCK-2);
+  ctx.strokeStyle='#fff';
+  ctx.lineWidth=flying?2:1.5;
+  ctx.strokeRect(x*BLOCK+2,y*BLOCK+2,BLOCK-4,BLOCK-4);
+  ctx.fillStyle=def.text;
+  ctx.font=`bold 10px Courier New`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(def.label, x*BLOCK+BLOCK/2, y*BLOCK+BLOCK/2+1);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  ctx.globalAlpha=1;
+}
+
+function drawGame(game) {
+  const ctx=game.ctx, w=game.canvas.width, h=game.canvas.height;
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,w,h);
+
+  const mirrored = game.eff.mirrored>0;
+  const dark     = game.eff.dark>0;
+
+  ctx.save();
+  if (mirrored) { ctx.translate(w,0); ctx.scale(-1,1); }
+
+  // Grid
+  ctx.strokeStyle='#1a1a1a'; ctx.lineWidth=0.5;
+  for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) ctx.strokeRect(c*BLOCK,r*BLOCK,BLOCK,BLOCK);
+
+  // Board (hidden if dark)
+  if (!dark) {
+    for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) {
+      const v=game.board[r][c];
+      if (v>=9) drawItemBlock(ctx,c,r,v,false);
+      else if (v) drawBlock(ctx,c,r,v===8?'#555':COLORS[v]);
+    }
+  }
+
+  // Ghost (hidden if dark)
+  if (game.current && !dark) {
+    const gy=getGhostY(game), p=game.current;
+    for (let r=0;r<p.matrix.length;r++) for (let c=0;c<p.matrix[r].length;c++)
+      if (p.matrix[r][c]) drawBlock(ctx,p.x+c,gy+r,COLORS[p.type],0.18);
+  }
+
+  // Current piece (always visible)
+  if (game.current) {
+    const p=game.current;
+    for (let r=0;r<p.matrix.length;r++) for (let c=0;c<p.matrix[r].length;c++)
+      if (p.matrix[r][c]) drawBlock(ctx,p.x+c,p.y+r,COLORS[p.type]);
+  }
+
+  // Falling items
+  for (const item of game.fallingItems)
+    if (item.y>=0) drawItemBlock(ctx,item.x,item.y,item.type,true);
+
+  ctx.restore();
+
+  // Dark overlay (drawn AFTER restore so not mirrored)
+  if (dark) {
+    ctx.fillStyle='rgba(0,0,15,0.86)';
+    ctx.fillRect(0,0,w,h);
+    // Re-draw current piece on top of darkness
+    if (game.current) {
+      const p=game.current;
+      for (let r=0;r<p.matrix.length;r++) for (let c=0;c<p.matrix[r].length;c++)
+        if (p.matrix[r][c]) drawBlock(ctx,p.x+c,p.y+r,COLORS[p.type]);
+    }
+    // Item blocks glow through darkness
+    for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++)
+      if (game.board[r][c]>=9) { ctx.globalAlpha=0.6; drawItemBlock(ctx,c,r,game.board[r][c],false); ctx.globalAlpha=1; }
+    ctx.fillStyle='rgba(100,100,255,0.15)';
+    ctx.font='bold 14px Courier New'; ctx.textAlign='center';
+    ctx.fillStyle='#446'; ctx.fillText('― 暗 黒 ―',w/2,h/2);
+    ctx.textAlign='left';
+    // Falling items visible in dark too
+    for (const item of game.fallingItems)
+      if (item.y>=0) drawItemBlock(ctx,item.x,item.y,item.type,true);
+  }
+
+  // Effect badges (top of canvas)
+  drawEffectBadges(ctx, game, w);
+
+  // Notification
+  if (game.notification && game.notification.timer>0) drawNotification(ctx, game.notification, w, h);
+
+  // Mirrored indicator
+  if (mirrored) {
+    ctx.fillStyle='rgba(0,180,80,0.15)';
+    ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#0b5'; ctx.font='bold 11px Courier New'; ctx.textAlign='right';
+    ctx.fillText('↔MIRROR',w-4,14);
+    ctx.textAlign='left';
+  }
+
+  // Game over
+  if (game.dead) {
+    ctx.fillStyle='rgba(0,0,0,0.72)';
+    ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#f00'; ctx.font='bold 26px Courier New'; ctx.textAlign='center';
+    ctx.fillText('GAME',w/2,h/2-14); ctx.fillText('OVER',w/2,h/2+18);
+    ctx.textAlign='left';
+  }
+}
+
+function drawEffectBadges(ctx, game, w) {
+  const badges=[];
+  const e=game.eff;
+  if (e.reversed>0) badges.push({l:'REV '+(e.reversed/1000).toFixed(1)+'s', col:'#f0a'});
+  if (e.dark>0)     badges.push({l:'DRK '+(e.dark/1000).toFixed(1)+'s',     col:'#50a'});
+  if (e.fast>0)     badges.push({l:'FST '+(e.fast/1000).toFixed(1)+'s',     col:'#f70'});
+  if (e.slow>0)     badges.push({l:'SLW '+(e.slow/1000).toFixed(1)+'s',     col:'#29f'});
+  if (e.mirrored>0) badges.push({l:'MRR '+(e.mirrored/1000).toFixed(1)+'s', col:'#0b5'});
+  let bx=2;
+  for (const b of badges) {
+    ctx.font='bold 8px Courier New';
+    const tw=ctx.measureText(b.l).width+6;
+    ctx.fillStyle=b.col; ctx.globalAlpha=0.9;
+    ctx.fillRect(bx,2,tw,13);
+    ctx.fillStyle='#000'; ctx.globalAlpha=1;
+    ctx.textAlign='left'; ctx.fillText(b.l,bx+3,12);
+    bx+=tw+2;
+  }
+}
+
+function drawNotification(ctx, notif, w, h) {
+  const alpha=Math.min(1, notif.timer/400);
+  const cy=h*0.38;
+  ctx.globalAlpha=alpha*0.92;
+  ctx.fillStyle='rgba(0,0,0,0.85)';
+  ctx.fillRect(0,cy-28,w,58);
+  ctx.strokeStyle=notif.color; ctx.lineWidth=2;
+  ctx.strokeRect(1,cy-27,w-2,56);
+  ctx.fillStyle=notif.color; ctx.font='bold 17px Courier New'; ctx.textAlign='center';
+  ctx.fillText(notif.name, w/2, cy-5);
+  ctx.fillStyle='#ddd'; ctx.font='10px Courier New';
+  ctx.fillText(notif.desc, w/2, cy+14);
+  ctx.textAlign='left'; ctx.globalAlpha=1;
+}
+
+function drawNext(game) {
+  const ctx=game.nextCtx;
+  ctx.fillStyle='#111'; ctx.fillRect(0,0,80,80);
+  if (!game.next) return;
+  const m=game.next.matrix, cols=m[0].length, rows=m.length;
+  const ox=Math.floor((4-cols)/2), oy=Math.floor((4-rows)/2), b=18;
+  for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) if (m[r][c]) {
+    ctx.fillStyle=COLORS[game.next.type];
+    ctx.fillRect((ox+c)*b+2,(oy+r)*b+2,b-2,b-2);
+    ctx.fillStyle='rgba(255,255,255,0.2)';
+    ctx.fillRect((ox+c)*b+2,(oy+r)*b+2,b-2,3);
+  }
+}
+
+// ---- ITEMS ----
+function updateFallingItems(game, dt) {
+  for (const item of game.fallingItems) {
+    if (item.landed) continue;
+    item.fallTimer+=dt;
+    while (item.fallTimer>=item.fallInterval) {
+      item.fallTimer-=item.fallInterval;
+      const ny=item.y+1;
+      if (ny<ROWS && (ny<0 || game.board[ny][item.x]===0)) {
+        item.y=ny;
+      } else {
+        if (item.y>=0 && item.y<ROWS) game.board[item.y][item.x]=item.type;
+        item.landed=true;
+        Audio.itemLand();
+      }
+    }
+  }
+  game.fallingItems=game.fallingItems.filter(i=>!i.landed);
+
+  game.itemTimer-=dt;
+  if (game.itemTimer<=0 && !game.dead) {
+    game.itemTimer=12000+Math.random()*10000;
+    if (game.fallingItems.length<2) {
+      const type=9+Math.floor(Math.random()*8);
+      const x=Math.floor(Math.random()*COLS);
+      game.fallingItems.push({x,y:-1,type,fallTimer:0,fallInterval:900,landed:false});
+      Audio.itemSpawn();
+    }
+  }
+}
+
+function updateEffects(game, dt) {
+  for (const k of Object.keys(game.eff))
+    game.eff[k]=Math.max(0, game.eff[k]-dt);
+  if (game.notification) game.notification.timer-=dt;
+}
+
+// ---- CONTROLS ----
+const KEY_BINDINGS=[
+  {left:'a',right:'d',down:'s',rotate:'w',drop:'q'},
+  {left:'ArrowLeft',right:'ArrowRight',down:'ArrowDown',rotate:'ArrowUp',drop:'Shift'},
+];
+const keysDown=new Set();
+
+document.addEventListener('keydown', e => {
+  if (!gameRunning) return;
+  const key=e.key;
+  if (keysDown.has(key)) return;
+  keysDown.add(key);
+  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)) e.preventDefault();
+
+  for (let i=0;i<2;i++) {
+    const g=games[i], b=KEY_BINDINGS[i], opp=games[1-i];
+    if (g.dead) continue;
+    const rev=g.eff.reversed>0;
+    if (key===b.rotate) { tryRotate(g); }
+    else if (key===b.drop) { hardDrop(g,opp); }
+    else if (key===(rev?b.right:b.left)) { if(isValid(g,g.current,-1,0)){g.current.x--;g.lockTimer=0;Audio.move();} }
+    else if (key===(rev?b.left:b.right)) { if(isValid(g,g.current,1,0)) {g.current.x++;g.lockTimer=0;Audio.move();} }
+    else if (key===b.down)  { if(isValid(g,g.current,0,1)){g.current.y++;g.score+=1;g.lockTimer=0;Audio.softDrop();} }
+  }
+});
+
+document.addEventListener('keyup', e=>keysDown.delete(e.key));
+
+function tryRotate(game) {
+  const rot=rotate(game.current.matrix);
+  for (const dx of [0,-1,1,-2,2]) {
+    if (isValid(game,game.current,dx,0,rot)) {
+      game.current.matrix=rot; game.current.x+=dx; game.lockTimer=0;
+      Audio.rotate(); return;
+    }
+  }
+  Audio.softDrop();
+}
+
+function hardDrop(game, opp) {
+  let dy=0;
+  while(isValid(game,game.current,0,dy+1)) dy++;
+  game.current.y+=dy; game.score+=dy*2;
+  Audio.hardDrop();
+  lockPiece(game,opp);
+}
+
+// ---- GAME LOOP ----
+function update(time) {
+  if (!gameRunning) return;
+  const dt=time-(games[0].lastTime||time);
+  games[0].lastTime=games[1].lastTime=time;
+
+  for (let i=0;i<2;i++) {
+    const g=games[i], b=KEY_BINDINGS[i], opp=games[1-i];
+    updateEffects(g,dt);
+    updateFallingItems(g,dt);
+    if (g.dead) continue;
+
+    const rev=g.eff.reversed>0;
+    const leftKey  = rev?b.right:b.left;
+    const rightKey = rev?b.left:b.right;
+    const edi=effectiveDropInterval(g);
+
+    // DAS left
+    if (keysDown.has(leftKey)&&!keysDown.has(rightKey)) {
+      g.repeatTimers.left=(g.repeatTimers.left||0)+dt;
+      if (g.repeatTimers.left>150){g.repeatTimers.left-=50;if(isValid(g,g.current,-1,0)){g.current.x--;Audio.move();}}
+    } else g.repeatTimers.left=0;
+
+    // DAS right
+    if (keysDown.has(rightKey)&&!keysDown.has(leftKey)) {
+      g.repeatTimers.right=(g.repeatTimers.right||0)+dt;
+      if (g.repeatTimers.right>150){g.repeatTimers.right-=50;if(isValid(g,g.current,1,0)){g.current.x++;Audio.move();}}
+    } else g.repeatTimers.right=0;
+
+    // Soft drop repeat
+    if (keysDown.has(b.down)) {
+      g.repeatTimers.down=(g.repeatTimers.down||0)+dt;
+      if (g.repeatTimers.down>50){g.repeatTimers.down-=50;if(isValid(g,g.current,0,1)){g.current.y++;g.score+=1;Audio.softDrop();}}
+    } else g.repeatTimers.down=0;
+
+    // Gravity
+    g.dropTimer+=dt;
+    if (g.dropTimer>=edi) { g.dropTimer=0; if(isValid(g,g.current,0,1)){g.current.y++;g.lockTimer=0;} }
+
+    // Lock delay
+    if (!isValid(g,g.current,0,1)) {
+      g.lockTimer+=dt;
+      if (g.lockTimer>=g.lockDelay) lockPiece(g,opp);
+    }
+  }
+
+  for (const g of games) { drawGame(g); drawNext(g); }
+
+  const d0=games[0].dead, d1=games[1].dead;
+  if (d0||d1) {
+    gameRunning=false; Audio.stopBGM();
+    let winner,color;
+    if (d0&&d1){winner='DRAW!';color='#ff0';}
+    else if(d0){winner='PLAYER 2 WIN!';color='#f84';wins[1]++;}
+    else       {winner='PLAYER 1 WIN!';color='#4af';wins[0]++;}
+    document.getElementById('p1-win-count').textContent=wins[0];
+    document.getElementById('p2-win-count').textContent=wins[1];
+    setTimeout(()=>showOverlay(winner,color,'もう一度プレイ'),1500);
+    return;
+  }
+
+  animId=requestAnimationFrame(update);
+}
+
+function showOverlay(title, color, btnText) {
+  const ol=document.getElementById('overlay');
+  document.getElementById('overlay-title').textContent=title;
+  document.getElementById('overlay-title').style.color=color;
+  document.getElementById('overlay-msg').textContent=`P1: ${wins[0]}勝 / P2: ${wins[1]}勝`;
+  ol.querySelector('button').textContent=btnText||'ゲームスタート';
+  ol.style.display='flex';
+}
+
+function startGame() {
+  document.getElementById('overlay').style.display='none';
+  if (animId) cancelAnimationFrame(animId);
+  Audio.stopBGM(); keysDown.clear();
+  initGame();
+  games[0].lastTime=games[1].lastTime=performance.now();
+  gameRunning=true;
+  Audio.start();
+  setTimeout(()=>Audio.startBGM(),400);
+  animId=requestAnimationFrame(update);
+}
+
+initGame();
+drawGame(games[0]); drawNext(games[0]);
+drawGame(games[1]); drawNext(games[1]);
+</script>
+</body>
+</html>
